@@ -1,6 +1,10 @@
 # Created by https://www.toptal.com/developers/gitignore/api/python
 # Edit at https://www.toptal.com/developers/gitignore?templates=python
 
+### data folder
+*Data/*
+*dataset_inspection/*
+
 ### password
 user_TOTSEG.txt
 user_XNAT.txt

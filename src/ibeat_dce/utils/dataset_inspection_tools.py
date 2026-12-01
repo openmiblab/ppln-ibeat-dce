@@ -7,7 +7,7 @@ import pandas as pd
 import fnmatch
 import logging
 
-from xnat_logging import _xnat_session
+from ibeat_dce.utils.xnat_logging import _xnat_session
 
 
 
