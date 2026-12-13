@@ -80,21 +80,26 @@ def run(build, logfile):
         logging.info(f"processing site {site}...")
 
         dir_input = os.path.join(build, PIPELINE, "stage_3_data_harmonization", "Patients", site)
-        # trim series to process n_max patients in this site (or all of them if n_max=None)
-        all_series = db.series(dir_input, desc="DCE_kidneys_cor-oblique_fb")[:n_max] # trim series to process n_max patients (or all of them if n_max=None)
+        
+        # index one patient at a time: db.series on the whole site reads the header of every DICOM file
+        patient_dirs = sorted(
+            entry.path for entry in os.scandir(dir_input)
+            if entry.is_dir() and entry.name.startswith("Patient__")
+        )[:n_max] # trim to n_max patients (or all of them if n_max=None)
 
-        for series in tqdm(all_series, desc="Extracting orta masks and AIFs"):
-            subject_label = series[1] # subject label 
+        for patient_dir in tqdm(patient_dirs, desc="Extracting aorta masks and AIFs"):
+            for series in db.series(patient_dir, desc="DCE_kidneys_cor-oblique_fb"):
+                subject_label = series[1] # subject label 
 
-            # skip if the "aifs" forlder already has the if signal
-            if os.path.exists(os.path.join(dir_output, "aifs", f"{subject_label}_aif.csv")):
-                logging.info(f"{subject_label} - skipped, already processed")
-                continue
+                # skip if the "aifs" forlder already has the if signal
+                if os.path.exists(os.path.join(dir_output, "aifs", f"{subject_label}_aif.csv")):
+                    logging.info(f"{subject_label} - skipped, already processed")
+                    continue
 
-            logging.info(f"processing series {subject_label}")
-            volume = db.volume(series, 'TriggerTime') # get series volume
+                logging.info(f"processing series {subject_label}")
+                volume = db.volume(series, 'TriggerTime') # get series volume
 
-            get_aorta_mask_aif(volume, dir_output, subject_label, aorta_label=23)
+                get_aorta_mask_aif(volume, dir_output, subject_label, aorta_label=23)
 
 
 if __name__ == '__main__':
