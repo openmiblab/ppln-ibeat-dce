@@ -47,7 +47,7 @@ def _save_aorta_mask(dir_masks, subject_label, max_signal, aorta_mask):
         max_signal,
         {'aorta': aorta_mask},
         os.path.join(dir_masks, f"{subject_label}_aorta_overlay.png"),
-        margin=[16,16,2],
+ #       margin=[16,16,2],
         opacity=0.6,
         verbose=0,
     )
@@ -56,7 +56,7 @@ def _save_aorta_mask(dir_masks, subject_label, max_signal, aorta_mask):
 
 
 def _save_aif_signal(dir_aifs, volume, subject_label, aif):
-        logging.info("saving AIF sugnal in csv format...")
+        logging.info("saving AIF signal in csv format...")
 
         time = volume.coords[0]                                 
         df = pd.DataFrame({'time_s': time, 'aif_signal': aif})  
@@ -77,20 +77,23 @@ def run(build, logfile):
     os.makedirs(dir_masks, exist_ok=True)
     os.makedirs(dir_aifs, exist_ok=True)
 
-    n_max = 1 # number of patients over which the code should be iterated
+    n_max = 3# number of patients over which the code should be iterated
 
     for site in tqdm(SITES, desc="Going through sites..."):
         logging.info(f"processing site {site}...")
 
         dir_input = os.path.join(build, PIPELINE, "stage_3_data_harmonization", "Patients", site)
         # get number of files in total in the folder and set n_max to this number
-        if not n_max: 
-            n_max = len(next(os.walk(dir_input))[1])
-        
+        patient_dirs = sorted(
+            entry.path for entry in os.scandir(dir_input)
+            if entry.is_dir() and entry.name.startswith("Patient__")
+        )
+        n_patients = len(patient_dirs) if n_max is None else min(n_max, len(patient_dirs))
+        patient_dirs = patient_dirs[:n_patients]
         # loop over n patients 
-        for n in tqdm(range(n_max), desc="looping over patient folders"):
-            series = db.series(dir_input)[n]
-            subject_label = series[1] # subject label 
+        for n in tqdm(range(n_patients), desc="looping over patient folders"):
+            series = db.series(patient_dirs[n][0])
+            subject_label = series[1]
 
             # skip if the "aifs" forlder already has the if signal
             if os.path.exists(os.path.join(dir_output, "aifs", f"{subject_label}_aif.csv")):
@@ -99,7 +102,7 @@ def run(build, logfile):
 
             logging.info(f"processing series {subject_label}")
             volume = db.volume(series, 'TriggerTime') # get series volume
-
+            time = volume.coords[0]
             get_aorta_mask_aif(volume, subject_label, dir_masks, dir_aifs, aorta_label=23)
 
 
