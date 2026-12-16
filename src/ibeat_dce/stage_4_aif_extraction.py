@@ -13,7 +13,7 @@ from tqdm import tqdm
 PIPELINE = 'ibeat_dce'
 SITES = {"Sheffield"}
 
-def get_aorta_mask_aif(volume, dir_output, subject_label, aorta_label=23):
+def get_aorta_mask_aif(volume, subject_label, dir_masks, dir_aifs, aorta_label=23):
     signal = volume.values # signal extracted from volume
     affine = volume.affine # affine transforms extracted from volume
 
@@ -29,16 +29,14 @@ def get_aorta_mask_aif(volume, dir_output, subject_label, aorta_label=23):
     aif= signal[aorta_mask, :].mean(axis=0) # get aif extracted from the aorta
 
     # save aorta amask
-    _save_aorta_mask(dir_output, subject_label, max_signal, aorta_mask)
+    _save_aorta_mask(dir_masks, subject_label, max_signal, aorta_mask)
 
     # save aif signal
-    _save_aif_signal(volume, dir_output, subject_label, aif)
+    _save_aif_signal(dir_aifs, volume, subject_label, aif)
 
     return aorta_mask, aif
 
-def _save_aorta_mask(dir_output, subject_label, max_signal, aorta_mask):
-    dir_masks = os.path.join(dir_output, "masks")
-
+def _save_aorta_mask(dir_masks, subject_label, max_signal, aorta_mask):
     # save mask in the npy format 
     logging.info("saving mask in npy format...")
     np.save(os.path.join(dir_masks, f"{subject_label}_mask.npy"), aorta_mask)
@@ -57,9 +55,7 @@ def _save_aorta_mask(dir_output, subject_label, max_signal, aorta_mask):
     return
 
 
-def _save_aif_signal(volume, dir_output, subject_label, aif):
-        dir_aifs = os.path.join(dir_output, "aifs")
-
+def _save_aif_signal(dir_aifs, volume, subject_label, aif):
         logging.info("saving AIF sugnal in csv format...")
 
         time = volume.coords[0]                                 
@@ -74,35 +70,40 @@ def run(build, logfile):
     logging.info("Stage 4 --- Extracting aorta masks and AIFs ---")
     dir_output = pipe.stage_output_dir(build, PIPELINE, __file__)
 
+    # define output paths and create the directories if they don't exist
+    dir_masks = os.path.join(dir_output, "masks")
+    dir_aifs = os.path.join(dir_output, "aifs")
+
+    os.makedirs(dir_masks, exist_ok=True)
+    os.makedirs(dir_aifs, exist_ok=True)
+
     n_max = 1 # number of patients over which the code should be iterated
 
     for site in tqdm(SITES, desc="Going through sites..."):
         logging.info(f"processing site {site}...")
 
         dir_input = os.path.join(build, PIPELINE, "stage_3_data_harmonization", "Patients", site)
+        # get number of files in total in the folder and set n_max to this number
+        if not n_max: 
+            n_max = len(next(os.walk(dir_input))[1])
         
-        # index one patient at a time: db.series on the whole site reads the header of every DICOM file
-        patient_dirs = sorted(
-            entry.path for entry in os.scandir(dir_input)
-            if entry.is_dir() and entry.name.startswith("Patient__")
-        )[:n_max] # trim to n_max patients (or all of them if n_max=None)
+        # loop over n patients 
+        for n in tqdm(range(n_max), desc="looping over patient folders"):
+            series = db.series(dir_input)[n]
+            subject_label = series[1] # subject label 
 
-        for patient_dir in tqdm(patient_dirs, desc="Extracting aorta masks and AIFs"):
-            for series in db.series(patient_dir, desc="DCE_kidneys_cor-oblique_fb"):
-                subject_label = series[1] # subject label 
+            # skip if the "aifs" forlder already has the if signal
+            if os.path.exists(os.path.join(dir_output, "aifs", f"{subject_label}_aif.csv")):
+                logging.info(f"{subject_label} - skipped, already processed")
+                continue
 
-                # skip if the "aifs" forlder already has the if signal
-                if os.path.exists(os.path.join(dir_output, "aifs", f"{subject_label}_aif.csv")):
-                    logging.info(f"{subject_label} - skipped, already processed")
-                    continue
+            logging.info(f"processing series {subject_label}")
+            volume = db.volume(series, 'TriggerTime') # get series volume
 
-                logging.info(f"processing series {subject_label}")
-                volume = db.volume(series, 'TriggerTime') # get series volume
-
-                get_aorta_mask_aif(volume, dir_output, subject_label, aorta_label=23)
+            get_aorta_mask_aif(volume, subject_label, dir_masks, dir_aifs, aorta_label=23)
 
 
 if __name__ == '__main__':
 
-    build = r"parh/to/data"
+    build = r"X:\abdominal_imaging\Shared\Anna"
     pipe.run_stage(run, build, PIPELINE, __file__)
